@@ -1,0 +1,101 @@
+###############################################################################
+# Redis Cluster StatefulSet — 6 pods (3 masters + 3 replicas)
+# Sharding: Redis Cluster divides the key-space into 16,384 hash slots.
+# Each master owns ~5,461 slots; its replica provides HA failover.
+###############################################################################
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: redis-cluster
+  namespace: ishanya
+  labels:
+    app: redis-cluster
+spec:
+  serviceName: redis-cluster-headless
+  replicas: 6                        # 3 masters + 3 replicas
+  selector:
+    matchLabels:
+      app: redis-cluster
+  template:
+    metadata:
+      labels:
+        app: redis-cluster
+    spec:
+      terminationGracePeriodSeconds: 30
+      # Init container: fix permissions on /data
+      initContainers:
+        - name: init-redis
+          image: busybox:1.36
+          command: ["sh", "-c", "chmod 777 /data"]
+          volumeMounts:
+            - name: redis-data
+              mountPath: /data
+      containers:
+        - name: redis
+          image: redis:7.2-alpine
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - |
+              redis-server /etc/redis/redis.conf \
+                --requirepass "$(REDIS_PASSWORD)" \
+                --masterauth  "$(REDIS_PASSWORD)" \
+                --cluster-announce-ip "$(POD_IP)"
+          ports:
+            - containerPort: 7000
+              name: client
+            - containerPort: 17000
+              name: gossip
+          env:
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: ishanya-secrets
+                  key: REDIS_PASSWORD
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+          volumeMounts:
+            - name: redis-data
+              mountPath: /data
+            - name: redis-config
+              mountPath: /etc/redis
+          resources:
+            requests:
+              memory: "128Mi"
+              cpu: "100m"
+            limits:
+              memory: "512Mi"
+              cpu: "500m"
+          livenessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - redis-cli -p 7000 -a "$(REDIS_PASSWORD)" --no-auth-warning ping
+            initialDelaySeconds: 20
+            periodSeconds: 10
+            timeoutSeconds: 5
+          readinessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - redis-cli -p 7000 -a "$(REDIS_PASSWORD)" --no-auth-warning ping
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 3
+      volumes:
+        - name: redis-config
+          configMap:
+            name: redis-cluster-config
+  volumeClaimTemplates:
+    - metadata:
+        name: redis-data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 2Gi

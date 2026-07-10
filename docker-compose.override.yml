@@ -1,0 +1,45 @@
+###############################################################################
+# docker-compose.override.yml — LOCAL DEVELOPMENT overrides
+#
+# This file is automatically merged with docker-compose.yml when you run
+# `docker compose up` locally. It is NOT used in production/CI.
+###############################################################################
+
+version: "3.9"
+
+services:
+  backend:
+    build:
+      target: runtime       # skip builder stage rebuild during dev
+    volumes:
+      - ./backend:/app      # hot-reload: mount source code
+      - uploads_data:/app/uploads
+    environment:
+      FLASK_DEBUG: "1"
+      LOG_LEVEL: debug
+      GUNICORN_WORKERS: "1"   # single worker for easier debugging
+    command: >
+      flask run --host=0.0.0.0 --port=5000 --reload
+    ports:
+      - "5000:5000"           # expose directly for API testing
+
+  frontend:
+    build:
+      target: deps            # use deps stage (no build) for faster iteration
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules     # preserve node_modules from image
+      - /app/.next            # preserve .next build cache
+    environment:
+      NODE_ENV: development
+    command: npm run dev
+    ports:
+      - "3000:3000"           # expose directly for HMR
+
+  postgres:
+    ports:
+      - "5432:5432"           # already mapped in base, explicit here for clarity
+
+  nginx:
+    ports:
+      - "80:80"

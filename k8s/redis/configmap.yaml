@@ -1,0 +1,31 @@
+###############################################################################
+# Redis Cluster ConfigMap — redis.conf applied to every cluster pod
+###############################################################################
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: redis-cluster-config
+  namespace: ishanya
+data:
+  redis.conf: |
+    # Cluster
+    cluster-enabled yes
+    cluster-config-file /data/nodes.conf
+    cluster-node-timeout 5000
+    cluster-require-full-coverage no
+    cluster-migration-barrier 1
+
+    # Persistence
+    appendonly yes
+    appendfsync everysec
+
+    # Network
+    bind 0.0.0.0
+    port 7000
+    protected-mode no
+
+    # Memory
+    maxmemory-policy allkeys-lru
+
+    # Auth (password injected via SECRET env var at startup)
+    # requirepass and masterauth set via command-line args in StatefulSet

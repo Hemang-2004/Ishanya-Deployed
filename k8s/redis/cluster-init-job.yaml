@@ -1,0 +1,63 @@
+###############################################################################
+# Redis Cluster Bootstrap Job
+# Runs ONCE after all 6 StatefulSet pods are ready, then terminates.
+###############################################################################
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: redis-cluster-init
+  namespace: ishanya
+  labels:
+    app: redis-cluster-init
+spec:
+  ttlSecondsAfterFinished: 120     # clean up pod 2 min after completion
+  backoffLimit: 3
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: redis-cluster-init
+          image: redis:7.2-alpine
+          env:
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: ishanya-secrets
+                  key: REDIS_PASSWORD
+          command:
+            - sh
+            - -c
+            - |
+              set -e
+              echo "Waiting for Redis pods to be ready..."
+              for i in 0 1 2 3 4 5; do
+                until redis-cli \
+                  -h redis-cluster-${i}.redis-cluster-headless.ishanya.svc.cluster.local \
+                  -p 7000 \
+                  -a "${REDIS_PASSWORD}" --no-auth-warning ping | grep -q PONG; do
+                  echo "  waiting for redis-cluster-${i}..."
+                  sleep 2
+                done
+                echo "  redis-cluster-${i} is ready"
+              done
+
+              echo "Bootstrapping Redis Cluster (3 masters + 3 replicas)..."
+              redis-cli --cluster create \
+                redis-cluster-0.redis-cluster-headless.ishanya.svc.cluster.local:7000 \
+                redis-cluster-1.redis-cluster-headless.ishanya.svc.cluster.local:7000 \
+                redis-cluster-2.redis-cluster-headless.ishanya.svc.cluster.local:7000 \
+                redis-cluster-3.redis-cluster-headless.ishanya.svc.cluster.local:7000 \
+                redis-cluster-4.redis-cluster-headless.ishanya.svc.cluster.local:7000 \
+                redis-cluster-5.redis-cluster-headless.ishanya.svc.cluster.local:7000 \
+                --cluster-replicas 1 \
+                -a "${REDIS_PASSWORD}" \
+                --cluster-yes
+
+              echo "Cluster info:"
+              redis-cli \
+                -h redis-cluster-0.redis-cluster-headless.ishanya.svc.cluster.local \
+                -p 7000 \
+                -a "${REDIS_PASSWORD}" --no-auth-warning \
+                cluster info
+
+              echo "Redis Cluster initialised successfully."

@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ishanya
+  labels:
+    app.kubernetes.io/name: ishanya
+    app.kubernetes.io/managed-by: kubectl

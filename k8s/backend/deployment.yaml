@@ -1,0 +1,121 @@
+###############################################################################
+# Backend Deployment — Flask + Gunicorn (3 replicas, rolling update)
+###############################################################################
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  namespace: ishanya
+  labels:
+    app: backend
+spec:
+  replicas: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0          # zero-downtime: always have 3 pods up
+  selector:
+    matchLabels:
+      app: backend
+  template:
+    metadata:
+      labels:
+        app: backend
+    spec:
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: backend
+          image: ishanya/backend:latest   # replace with your registry image
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 5000
+              name: http
+          envFrom:
+            - configMapRef:
+                name: ishanya-config
+          env:
+            # Override ConfigMap DATABASE_URL with actual secret values
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: ishanya-secrets
+                  key: POSTGRES_USER
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: ishanya-secrets
+                  key: POSTGRES_PASSWORD
+            - name: POSTGRES_DB
+              valueFrom:
+                secretKeyRef:
+                  name: ishanya-secrets
+                  key: POSTGRES_DB
+            - name: DATABASE_URL
+              value: "postgresql://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@postgres-svc:5432/$(POSTGRES_DB)"
+            - name: SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: ishanya-secrets
+                  key: SECRET_KEY
+            - name: JWT_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: ishanya-secrets
+                  key: JWT_SECRET_KEY
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: ishanya-secrets
+                  key: REDIS_PASSWORD
+            - name: GENAI_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: ishanya-secrets
+                  key: GENAI_API_KEY
+            - name: RATELIMIT_STORAGE_URI
+              value: "redis://:$(REDIS_PASSWORD)@redis-cluster-0.redis-cluster-headless.ishanya.svc.cluster.local:7000"
+          volumeMounts:
+            - name: uploads
+              mountPath: /app/uploads
+          resources:
+            requests:
+              memory: "256Mi"
+              cpu: "200m"
+            limits:
+              memory: "1Gi"
+              cpu: "1000m"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 5000
+            initialDelaySeconds: 45
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 5000
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+      volumes:
+        - name: uploads
+          persistentVolumeClaim:
+            claimName: uploads-pvc
+
+---
+# PVC for shared file uploads across all backend replicas
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: uploads-pvc
+  namespace: ishanya
+spec:
+  accessModes:
+    - ReadWriteMany          # shared across pods (requires NFS/EFS/etc. in cloud)
+  resources:
+    requests:
+      storage: 5Gi

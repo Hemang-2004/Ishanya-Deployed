@@ -1,0 +1,39 @@
+---
+# Headless service — gives each pod its own stable DNS name
+# redis-cluster-{0..5}.redis-cluster-headless.ishanya.svc.cluster.local
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis-cluster-headless
+  namespace: ishanya
+  labels:
+    app: redis-cluster
+spec:
+  clusterIP: None              # headless
+  selector:
+    app: redis-cluster
+  ports:
+    - name: client
+      port: 7000
+      targetPort: 7000
+    - name: gossip
+      port: 17000
+      targetPort: 17000
+
+---
+# ClusterIP service — single stable endpoint for non-cluster-aware clients
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis-cluster-svc
+  namespace: ishanya
+  labels:
+    app: redis-cluster
+spec:
+  type: ClusterIP
+  selector:
+    app: redis-cluster
+  ports:
+    - name: client
+      port: 7000
+      targetPort: 7000
