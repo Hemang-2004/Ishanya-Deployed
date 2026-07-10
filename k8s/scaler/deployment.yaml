@@ -1,0 +1,53 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: go-scaler
+  namespace: ishanya
+  labels:
+    app: go-scaler
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: go-scaler
+  template:
+    metadata:
+      labels:
+        app: go-scaler
+    spec:
+      serviceAccountName: go-scaler
+      containers:
+        - name: go-scaler
+          image: ghcr.io/ishanya/go-scaler:latest
+          imagePullPolicy: Always
+          env:
+            - name: NAMESPACE
+              value: "ishanya"
+            - name: DEPLOYMENT_NAME
+              value: "backend"
+            - name: HPA_NAME
+              value: "backend-hpa"
+            - name: MIN_REPLICAS
+              value: "2"
+            - name: MAX_REPLICAS
+              value: "10"
+            - name: CPU_THRESHOLD_PCT
+              value: "70"
+            - name: POLL_INTERVAL
+              value: "30s"
+            - name: SCALE_DOWN_COOLDOWN
+              value: "3m"
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "64Mi"
+            limits:
+              cpu: "100m"
+              memory: "128Mi"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+      restartPolicy: Always
